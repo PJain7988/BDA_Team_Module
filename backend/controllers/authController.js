@@ -583,7 +583,7 @@ exports.verifyScan = async (req, res) => {
       user = await User.findOne({ _id: req.user._id, isActive: true });
     } else if (scanType === 'face') {
       user = await User.findOne({
-        faceData: { $ne: null },
+        faceData: { $nin: [null, ''] },
         biometricEnabled: true,
         isActive: true,
       }).sort({ createdAt: -1 });

@@ -610,6 +610,7 @@ export default function BiometricModal({
         if (mode === 'login') {
           const response = await authService.biometricLogin({
             email: activeEmployee.email,
+            employeeId: activeEmployee.employeeId,
             credentialId: authResult.credentialId,
           });
           setProgress(100);
