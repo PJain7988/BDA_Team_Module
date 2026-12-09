@@ -88,8 +88,9 @@ export default function AddMemberById() {
         setIdAvailability(res);
       } catch (err) {
         setIdAvailability({
-          available: false,
-          message: err.response?.data?.message || 'Error checking ID validity',
+          error: true,
+          available: null,
+          message: err.response?.data?.message || 'Unable to verify ID right now (will validate on submit)',
         });
       } finally {
         setCheckingId(false);
@@ -462,7 +463,12 @@ export default function AddMemberById() {
                     <span>Verifying ID in MongoDB...</span>
                   </span>
                 ) : idAvailability ? (
-                  idAvailability.available ? (
+                  idAvailability.error ? (
+                    <span className="text-[11px] font-mono font-bold text-amber-400 flex items-center gap-1" title={idAvailability.message}>
+                      <AlertTriangle size={12} />
+                      <span>Check Unavailable</span>
+                    </span>
+                  ) : idAvailability.available ? (
                     <span className="text-[11px] font-mono font-bold text-emerald-400 flex items-center gap-1">
                       <CheckCircle2 size={12} />
                       <span>ID Available</span>
@@ -485,17 +491,23 @@ export default function AddMemberById() {
                   placeholder="e.g. BDA-2045, EMP-8891, CORP-9204..."
                   required
                   className={`w-full px-4 py-3 bg-slate-950 border rounded-xl text-sm font-mono text-white placeholder-slate-500 focus:outline-none transition ${
-                    idAvailability && !idAvailability.available
+                    idAvailability && idAvailability.available === false
                       ? 'border-rose-500 focus:border-rose-400 text-rose-200'
-                      : idAvailability && idAvailability.available
+                      : idAvailability && idAvailability.available === true
                       ? 'border-emerald-500 focus:border-emerald-400'
                       : 'border-slate-700 focus:border-blue-500'
                   }`}
                 />
               </div>
 
-              {idAvailability && !idAvailability.available && (
+              {idAvailability && idAvailability.available === false && (
                 <p className="text-[11px] text-rose-400 mt-1 flex items-center gap-1 font-mono">
+                  <AlertTriangle size={12} />
+                  <span>{idAvailability.message}</span>
+                </p>
+              )}
+              {idAvailability && idAvailability.error && (
+                <p className="text-[11px] text-amber-400 mt-1 flex items-center gap-1 font-mono">
                   <AlertTriangle size={12} />
                   <span>{idAvailability.message}</span>
                 </p>
@@ -603,7 +615,7 @@ export default function AddMemberById() {
             <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
               <button
                 type="submit"
-                disabled={isSubmitting || (idAvailability && !idAvailability.available)}
+                disabled={isSubmitting || (idAvailability && idAvailability.available === false)}
                 className="w-full sm:flex-1 py-3 px-6 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg shadow-indigo-500/20 transition flex items-center justify-center gap-2"
               >
                 {isSubmitting ? (
