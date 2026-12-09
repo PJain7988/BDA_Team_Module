@@ -15,10 +15,6 @@ const getFilterForUser = async (user) => {
   }
   return filter;
 };
-
-// @route   GET /api/analytics/dashboard
-// @desc    Get dashboard metrics
-// @access  Private
 exports.getDashboardMetrics = async (req, res) => {
   try {
     const filter = await getFilterForUser(req.user);
