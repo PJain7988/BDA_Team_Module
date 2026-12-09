@@ -47,14 +47,16 @@ export default function AddMemberById() {
   const [registeredMember, setRegisteredMember] = useState(null);
   const [recentMembers, setRecentMembers] = useState([]);
   const [loadingRecent, setLoadingRecent] = useState(false);
+  const [recentError, setRecentError] = useState('');
 
   // Fetch recent members added for admin visibility
   const fetchRecentMembers = async () => {
     try {
       setLoadingRecent(true);
+      setRecentError('');
       const res = await teamService.getMembers();
       if (res && res.members) {
-        // Sort descending by creation date, take top 6
+        // Sort descending by creation date, take top 10
         const sorted = [...res.members].sort(
           (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
         );
@@ -62,6 +64,7 @@ export default function AddMemberById() {
       }
     } catch (err) {
       console.warn('Failed to load recent members:', err.message);
+      setRecentError(err.response?.data?.message || 'Unable to reach database server. Click Refresh to retry.');
     } finally {
       setLoadingRecent(false);
     }
@@ -782,7 +785,20 @@ export default function AddMemberById() {
             </div>
 
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              {recentMembers.length === 0 ? (
+              {recentError ? (
+                <div className="p-3 bg-amber-950/30 border border-amber-500/30 rounded-xl text-center space-y-1.5">
+                  <p className="text-[11px] text-amber-300">{recentError}</p>
+                  <button
+                    type="button"
+                    onClick={fetchRecentMembers}
+                    className="text-[11px] text-cyan-300 underline hover:text-white"
+                  >
+                    Retry Loading Roster
+                  </button>
+                </div>
+              ) : loadingRecent && recentMembers.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-4 animate-pulse">Loading database roster...</p>
+              ) : recentMembers.length === 0 ? (
                 <p className="text-xs text-slate-500 text-center py-4">No recent members found.</p>
               ) : (
                 recentMembers.map((m) => (
