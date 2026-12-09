@@ -3,7 +3,7 @@ import api from './api';
 
 const teamService = {
   getMembers: async () => {
-    const response = await api.get('/api/team/members');
+    const response = await api.get(`/api/team/members?_t=${Date.now()}`);
     return response.data;
   },
 

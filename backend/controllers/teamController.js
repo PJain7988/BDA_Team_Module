@@ -13,7 +13,10 @@ exports.getTeamMembers = async (req, res) => {
       filter.team = req.user.team;
     }
 
-    const members = await User.find(filter).select('-password');
+    const members = await User.find(filter)
+      .select('-password -faceData')
+      .sort({ createdAt: -1 });
+    res.set('Cache-Control', 'no-store');
     res.json({ members });
   } catch (error) {
     res.status(500).json({ message: error.message });

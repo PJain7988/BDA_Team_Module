@@ -58,7 +58,7 @@ export default function AddMemberById() {
         const sorted = [...res.members].sort(
           (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
         );
-        setRecentMembers(sorted.slice(0, 6));
+        setRecentMembers(sorted.slice(0, 10));
       }
     } catch (err) {
       console.warn('Failed to load recent members:', err.message);
@@ -268,6 +268,12 @@ export default function AddMemberById() {
       // Display required exact confirmation message
       toast.success('New member added successfully');
       setRegisteredMember(res.member);
+      if (res.member) {
+        setRecentMembers((prev) => [
+          res.member,
+          ...prev.filter((m) => m._id !== res.member._id),
+        ].slice(0, 10));
+      }
       fetchRecentMembers();
 
       // Reset form
