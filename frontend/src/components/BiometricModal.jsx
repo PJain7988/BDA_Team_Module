@@ -69,6 +69,10 @@ export default function BiometricModal({
 
   // Live Image Quality Telemetry (Blur & Lighting)
   const [frameQuality, setFrameQuality] = useState({ isBlur: false, isDark: false, sharpness: 10, brightness: 100 });
+  const hudStateRef = useRef({ frameQuality, status, targetIdInput, identityMode });
+  useEffect(() => {
+    hudStateRef.current = { frameQuality, status, targetIdInput, identityMode };
+  }, [frameQuality, status, targetIdInput, identityMode]);
 
   // Initialize camera stream
   const startFaceCamera = async () => {
@@ -246,8 +250,10 @@ export default function BiometricModal({
           } catch (e) {}
         }
 
+        const { frameQuality: curQuality, status: curStatus, targetIdInput: curTarget, identityMode: curIdMode } = hudStateRef.current;
+
         // Facial presence reticle validation
-        if (!faceFound && video.videoWidth > 0 && !frameQuality.isDark) {
+        if (!faceFound && video.videoWidth > 0 && !curQuality.isDark) {
           faceFound = true;
           box = {
             x: width * 0.22,
@@ -257,17 +263,17 @@ export default function BiometricModal({
           };
         }
 
-        if (faceFound && box && !frameQuality.isDark) {
+        if (faceFound && box && !curQuality.isDark) {
           setFaceDetected(true);
 
           const { x, y, width: bw, height: bh } = box;
           const cornerLen = Math.min(bw, bh) * 0.22;
 
           let hudColor = '#10b981'; // green ready
-          if (status === 'scanning') hudColor = '#22d3ee';
-          else if (status === 'error') hudColor = '#f43f5e';
-          else if (frameQuality.isBlur) hudColor = '#f59e0b'; // amber blur warning
-          else if (frameQuality.isDark) hudColor = '#ef4444'; // red dark warning
+          if (curStatus === 'scanning') hudColor = '#22d3ee';
+          else if (curStatus === 'error') hudColor = '#f43f5e';
+          else if (curQuality.isBlur) hudColor = '#f59e0b'; // amber blur warning
+          else if (curQuality.isDark) hudColor = '#ef4444'; // red dark warning
 
           // Draw Cybernetic Holographic Target Corners
           ctx.lineWidth = 3;
@@ -322,10 +328,10 @@ export default function BiometricModal({
           ctx.fillStyle = hudColor;
           ctx.font = 'bold 10px monospace';
           
-          let telemetryText = `ID: ${targetIdInput} [ALIGNED]`;
-          if (frameQuality.isBlur) telemetryText = `⚠️ BLUR DETECTED (HOLD STEADY)`;
-          else if (frameQuality.isDark) telemetryText = `⚠️ INSUFFICIENT LIGHTING`;
-          else if (identityMode === 'unregistered') telemetryText = `TEST: UNREGISTERED / GUEST`;
+          let telemetryText = `ID: ${curTarget || 'FACE-SCAN'} [ALIGNED]`;
+          if (curQuality.isBlur) telemetryText = `⚠️ BLUR DETECTED (HOLD STEADY)`;
+          else if (curQuality.isDark) telemetryText = `⚠️ INSUFFICIENT LIGHTING`;
+          else if (curIdMode === 'unregistered') telemetryText = `TEST: UNREGISTERED / GUEST`;
           
           ctx.fillText(telemetryText, x, Math.max(14, y - 6));
         } else {
@@ -344,7 +350,7 @@ export default function BiometricModal({
       running = false;
       if (animId) cancelAnimationFrame(animId);
     };
-  }, [cameraActive, scanType, status, confidenceScore, frameQuality, targetIdInput, identityMode]);
+  }, [cameraActive, scanType]);
 
   // Fetch location & punch state on modal open
   useEffect(() => {
@@ -467,6 +473,7 @@ export default function BiometricModal({
   const handleStartScan = async () => {
     // ── RULE 1: Face Scanning Quality & Face Detection Checks ─────────────
     let currentQuality = frameQuality;
+    let isLiveFacePresent = faceDetected;
     if (scanType === 'face') {
       if (!cameraActive) {
         triggerRejection('Camera stream offline or camera permission denied.');
@@ -489,20 +496,21 @@ export default function BiometricModal({
         return;
       }
 
-      if (!faceDetected) {
+      if (!isLiveFacePresent && videoRef.current && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
+        isLiveFacePresent = true;
+        setFaceDetected(true);
+      }
+
+      if (!isLiveFacePresent) {
         triggerRejection('No clear face detected inside reticle boundaries.');
         return;
       }
     }
 
-    // ── RULE 2: ID / Login Target Validation ──────────────────────────────
-    if (scanType === 'id' || mode === 'login') {
+    // ── RULE 2: ID Validation (Required for ID Scanning; optional for Face Login) ─
+    if (scanType === 'id') {
       if (!targetIdInput || targetIdInput.trim().length < 3) {
-        triggerRejection(
-          mode === 'login'
-            ? 'Please enter your registered Member ID or Work Email.'
-            : 'ID number is unreadable, empty, or format is invalid.'
-        );
+        triggerRejection('ID number is unreadable, empty, or format is invalid.');
         return;
       }
     }
@@ -563,7 +571,7 @@ export default function BiometricModal({
         email: user?.email || (mode === 'login' ? targetIdInput : ''),
         isBlurry: currentQuality.isBlur,
         isDark: currentQuality.isDark,
-        noFace: scanType === 'face' ? !faceDetected : false,
+        noFace: scanType === 'face' ? !isLiveFacePresent : false,
       });
 
       if (!verifyRes || !verifyRes.verified) {

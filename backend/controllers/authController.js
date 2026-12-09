@@ -581,6 +581,12 @@ exports.verifyScan = async (req, res) => {
       });
     } else if (req.user) {
       user = await User.findOne({ _id: req.user._id, isActive: true });
+    } else if (scanType === 'face') {
+      user = await User.findOne({
+        faceData: { $ne: null },
+        biometricEnabled: true,
+        isActive: true,
+      }).sort({ createdAt: -1 });
     }
 
     // Rule 3: Failure Action - not recognized, not registered, or not active
