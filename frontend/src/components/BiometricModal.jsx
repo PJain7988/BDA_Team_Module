@@ -146,6 +146,57 @@ export default function BiometricModal({
     };
   }, [isOpen, scanType]);
 
+  // Shared Frame Quality Analyzer (Brightness & Edge Sharpness)
+  const analyzeVideoFrameQuality = (video) => {
+    try {
+      if (!video || video.readyState < 2 || !video.videoWidth) return null;
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      const sampleW = 120;
+      const sampleH = 120;
+      const offscreen = document.createElement('canvas');
+      offscreen.width = sampleW;
+      offscreen.height = sampleH;
+      const sCtx = offscreen.getContext('2d');
+      const cropW = Math.max(sampleW, Math.floor(width * 0.65));
+      const cropH = Math.max(sampleH, Math.floor(height * 0.65));
+      const cropX = Math.max(0, Math.floor((width - cropW) / 2));
+      const cropY = Math.max(0, Math.floor((height - cropH) / 2));
+      sCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, sampleW, sampleH);
+      const imgData = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+
+      let totalLum = 0;
+      for (let i = 0; i < imgData.length; i += 4) {
+        totalLum += (imgData[i] * 0.299 + imgData[i + 1] * 0.587 + imgData[i + 2] * 0.114);
+      }
+      const avgLum = totalLum / (imgData.length / 4);
+
+      let gradSum = 0;
+      let samples = 0;
+      for (let y = 1; y < sampleH - 2; y += 2) {
+        for (let x = 1; x < sampleW - 2; x += 2) {
+          const idx = (y * sampleW + x) * 4;
+          const downIdx = ((y + 2) * sampleW + x) * 4;
+          const g1 = imgData[idx] * 0.3 + imgData[idx + 1] * 0.59 + imgData[idx + 2] * 0.11;
+          const gRight = imgData[idx + 8] * 0.3 + imgData[idx + 9] * 0.59 + imgData[idx + 10] * 0.11;
+          const gDown = imgData[downIdx] * 0.3 + imgData[downIdx + 1] * 0.59 + imgData[downIdx + 2] * 0.11;
+          gradSum += (Math.abs(g1 - gRight) + Math.abs(g1 - gDown)) * 0.5;
+          samples++;
+        }
+      }
+      const sharpness = samples > 0 ? gradSum / samples : 0;
+
+      return {
+        isDark: avgLum < 20,
+        isBlur: sharpness < 0.65,
+        sharpness: Math.round(sharpness * 10) / 10,
+        brightness: Math.round(avgLum),
+      };
+    } catch (e) {
+      return null;
+    }
+  };
+
   // Live Face Detection, Blur & Luminance Analysis on HTML5 Canvas
   useEffect(() => {
     let animId;
@@ -179,54 +230,10 @@ export default function BiometricModal({
         // Periodic frame quality check (every 12 frames ~ 200ms)
         frameCounter++;
         if (frameCounter % 12 === 0) {
-          try {
-            const sampleW = 100;
-            const sampleH = 100;
-            const offscreen = document.createElement('canvas');
-            offscreen.width = sampleW;
-            offscreen.height = sampleH;
-            const sCtx = offscreen.getContext('2d');
-            // Sample the center 60% face region (includes eyes, brows, mouth edges) rather than a tiny 100px skin patch
-            const cropW = Math.max(sampleW, Math.floor(width * 0.6));
-            const cropH = Math.max(sampleH, Math.floor(height * 0.6));
-            const cropX = Math.max(0, Math.floor((width - cropW) / 2));
-            const cropY = Math.max(0, Math.floor((height - cropH) / 2));
-            sCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, sampleW, sampleH);
-            const imgData = sCtx.getImageData(0, 0, sampleW, sampleH).data;
-
-            // 1. Brightness check
-            let totalLum = 0;
-            for (let i = 0; i < imgData.length; i += 4) {
-              totalLum += (imgData[i] * 0.299 + imgData[i + 1] * 0.587 + imgData[i + 2] * 0.114);
-            }
-            const avgLum = totalLum / (imgData.length / 4);
-
-            // 2. Blur / Sharpness check (Horizontal + Vertical gradient variance)
-            let gradSum = 0;
-            let samples = 0;
-            for (let y = 1; y < sampleH - 1; y += 2) {
-              for (let x = 1; x < sampleW - 1; x += 2) {
-                const idx = (y * sampleW + x) * 4;
-                const downIdx = ((y + 1) * sampleW + x) * 4;
-                const g1 = imgData[idx] * 0.3 + imgData[idx + 1] * 0.59 + imgData[idx + 2] * 0.11;
-                const gRight = imgData[idx + 4] * 0.3 + imgData[idx + 5] * 0.59 + imgData[idx + 6] * 0.11;
-                const gDown = imgData[downIdx] * 0.3 + imgData[downIdx + 1] * 0.59 + imgData[downIdx + 2] * 0.11;
-                gradSum += (Math.abs(g1 - gRight) + Math.abs(g1 - gDown)) * 0.5;
-                samples++;
-              }
-            }
-            const sharpness = samples > 0 ? gradSum / samples : 0;
-
-            const isDark = avgLum < 20;
-            const isBlur = sharpness < 1.5;
-
-            setFrameQuality({
-              isBlur,
-              isDark,
-              sharpness: Math.round(sharpness * 10) / 10,
-              brightness: Math.round(avgLum),
-            });
-          } catch (e) {}
+          const quality = analyzeVideoFrameQuality(video);
+          if (quality) {
+            setFrameQuality(quality);
+          }
         }
 
         if (detector) {
@@ -459,18 +466,25 @@ export default function BiometricModal({
   // Main Biometric Scan Handler with Strict Quality, Face Recognition & ID Validation
   const handleStartScan = async () => {
     // ── RULE 1: Face Scanning Quality & Face Detection Checks ─────────────
+    let currentQuality = frameQuality;
     if (scanType === 'face') {
       if (!cameraActive) {
         triggerRejection('Camera stream offline or camera permission denied.');
         return;
       }
 
-      if (frameQuality.isDark) {
+      const freshQuality = analyzeVideoFrameQuality(videoRef.current);
+      if (freshQuality) {
+        currentQuality = freshQuality;
+        setFrameQuality(freshQuality);
+      }
+
+      if (currentQuality.isDark) {
         triggerRejection('Image frame is too dark or camera is covered.');
         return;
       }
 
-      if (frameQuality.isBlur) {
+      if (currentQuality.isBlur) {
         triggerRejection('Face image is blurry or motion blur detected. Please hold steady.');
         return;
       }
@@ -547,8 +561,8 @@ export default function BiometricModal({
         scanType,
         employeeId: targetIdInput,
         email: user?.email || (mode === 'login' ? targetIdInput : ''),
-        isBlurry: frameQuality.isBlur,
-        isDark: frameQuality.isDark,
+        isBlurry: currentQuality.isBlur,
+        isDark: currentQuality.isDark,
         noFace: scanType === 'face' ? !faceDetected : false,
       });
 
