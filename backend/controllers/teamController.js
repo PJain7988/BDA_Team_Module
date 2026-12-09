@@ -183,6 +183,23 @@ exports.updateTeam = async (req, res) => {
   }
 };
 
+// @route   DELETE /api/team/:id
+// @desc    Delete team
+// @access  Private (Manager / Admin only)
+exports.deleteTeam = async (req, res) => {
+  try {
+    const team = await Team.findByIdAndDelete(req.params.id);
+
+    if (!team) {
+      return res.status(404).json({ message: 'Team not found' });
+    }
+
+    res.json({ message: 'Team deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 // @route   GET /api/team/check-id/:employeeId
 // @desc    Check if an employee ID is available or already registered
 // @access  Private (High Authority: Manager / Admin)
