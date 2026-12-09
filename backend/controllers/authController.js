@@ -405,25 +405,27 @@ exports.changePassword = async (req, res) => {
 };
 
 // @route   POST /api/auth/biometric-login
-// @desc    Biometric login legacy endpoint
+// @desc    Biometric login endpoint (supports email, employeeId, or credentialId)
 // @access  Public
 exports.biometricLogin = async (req, res) => {
   try {
-    const { email, credentialId } = req.body;
+    const { email, employeeId, credentialId } = req.body;
 
     let user;
     if (email) {
-      user = await User.findOne({ email });
+      user = await User.findOne({ email: email.trim().toLowerCase(), isActive: true });
+    } else if (employeeId) {
+      const escaped = employeeId.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      user = await User.findOne({
+        employeeId: { $regex: new RegExp(`^${escaped}$`, 'i') },
+        isActive: true,
+      });
     } else if (credentialId) {
-      user = await User.findOne({ biometricCredentialId: credentialId });
+      user = await User.findOne({ biometricCredentialId: credentialId, isActive: true });
     }
 
     if (!user) {
-      user = await User.findOne({ role: 'BDA' });
-    }
-
-    if (!user) {
-      return res.status(404).json({ message: 'No registered user found for this biometric signature' });
+      return res.status(404).json({ message: 'Not found. Please connect to administrator.' });
     }
 
     user.lastLogin = new Date();
@@ -567,9 +569,10 @@ exports.verifyScan = async (req, res) => {
 
     if (queryTarget) {
       const isObjectId = mongoose.Types.ObjectId.isValid(queryTarget);
+      const escapedTarget = queryTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       user = await User.findOne({
         $or: [
-          { employeeId: queryTarget },
+          { employeeId: { $regex: new RegExp(`^${escapedTarget}$`, 'i') } },
           { email: queryTarget.toLowerCase() },
           { phone: queryTarget },
           ...(isObjectId ? [{ _id: queryTarget }] : []),

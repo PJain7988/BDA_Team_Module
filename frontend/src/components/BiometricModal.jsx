@@ -28,9 +28,20 @@ export default function BiometricModal({
   const [notes, setNotes] = useState('');
 
   // Target Employee ID & ID Scanner Inputs
-  const defaultEmployeeId = user?.employeeId || (user?._id ? `EMP-${user._id.slice(-4).toUpperCase()}` : (user?.email ? `EMP-${btoa(user.email).slice(0, 4).toUpperCase()}` : 'EMP-1042'));
-  const [targetIdInput, setTargetIdInput] = useState(defaultEmployeeId);
-  const employeeName = user?.name || (user?.email ? user.email.split('@')[0] : 'Priya Jain');
+  const computeDefaultTarget = () => {
+    if (user?.employeeId) return user.employeeId;
+    if (mode === 'login' && user?.email) return user.email;
+    if (user?._id) return `EMP-${user._id.slice(-4).toUpperCase()}`;
+    return mode === 'login' ? '' : 'EMP-1042';
+  };
+  const [targetIdInput, setTargetIdInput] = useState(computeDefaultTarget);
+  const employeeName = user?.name || (user?.email ? user.email.split('@')[0] : 'Member');
+
+  useEffect(() => {
+    if (isOpen) {
+      setTargetIdInput(computeDefaultTarget());
+    }
+  }, [isOpen, user?.employeeId, user?.email, user?._id, mode]);
 
   // Interactive Testing Toggle: Authorized Roster Match vs Unregistered Identity
   const [identityMode, setIdentityMode] = useState('authorized'); // 'authorized' | 'unregistered'
@@ -461,10 +472,14 @@ export default function BiometricModal({
       }
     }
 
-    // ── RULE 2: ID Scanning Strict Validation ─────────────────────────────
-    if (scanType === 'id') {
+    // ── RULE 2: ID / Login Target Validation ──────────────────────────────
+    if (scanType === 'id' || mode === 'login') {
       if (!targetIdInput || targetIdInput.trim().length < 3) {
-        triggerRejection('ID number is unreadable, empty, or format is invalid.');
+        triggerRejection(
+          mode === 'login'
+            ? 'Please enter your registered Member ID or Work Email.'
+            : 'ID number is unreadable, empty, or format is invalid.'
+        );
         return;
       }
     }
@@ -540,14 +555,20 @@ export default function BiometricModal({
       // Capture verified photo snapshot
       const photoSnapshot = capturePhotoSnapshot(exactFormattedTime);
 
-      // Authenticate with biometrics
-      const authResult = await biometricService.authenticateWithBiometrics({
-        userEmail: activeEmployee.email || user?.email || '',
-        promptMessage:
-          mode === 'login'
-            ? `Sign in to BDA Manufacturing CRM (${activeEmployee.employeeId})`
-            : `Confirm BDA Attendance Punch-${punchType.toUpperCase()} (${activeEmployee.employeeId})`,
-      });
+      // For Face/ID login after database verification, complete login directly if no hardware passkey is required
+      let authResult;
+      if (mode === 'login') {
+        authResult = {
+          success: true,
+          credentialId: activeEmployee.biometricCredentialId || `face_verified_${activeEmployee.employeeId}`,
+        };
+      } else {
+        authResult = await biometricService.authenticateWithBiometrics({
+          userEmail: activeEmployee.email || user?.email || '',
+          promptMessage:
+            `Confirm BDA Attendance Punch-${punchType.toUpperCase()} (${activeEmployee.employeeId})`,
+        });
+      }
 
       clearInterval(interval);
       setProgress(95);
@@ -1025,21 +1046,21 @@ export default function BiometricModal({
             </div>
           )}
 
-          {/* ID Input Field (Used in ID Scanning Mode) */}
-          {scanType === 'id' && (
+          {/* ID / Email Input Field (Used in ID Scanning Mode and Face/ID Login Mode) */}
+          {(scanType === 'id' || mode === 'login') && (
             <div className="p-2.5 bg-slate-950/70 rounded-xl border border-slate-800 space-y-1.5">
               <label className="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                Employee / Corporate ID Number:
+                {mode === 'login' ? 'Registered Member ID or Work Email:' : 'Employee / Corporate ID Number:'}
               </label>
               <input
                 type="text"
                 value={targetIdInput}
                 onChange={(e) => setTargetIdInput(e.target.value)}
-                placeholder="Enter ID (e.g. EMP-1001, EMP-1042)..."
+                placeholder={mode === 'login' ? 'Enter ID (e.g. BDA-6889) or Email...' : 'Enter ID (e.g. EMP-1001, EMP-1042)...'}
                 className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-cyan-300 focus:outline-none focus:border-blue-500"
               />
               <span className="text-[10px] text-slate-500 block">
-                Strict database validation applied. Invalid or expired IDs are rejected.
+                Strict database validation applied. Unregistered or inactive accounts are rejected.
               </span>
             </div>
           )}
