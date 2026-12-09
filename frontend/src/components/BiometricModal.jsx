@@ -186,7 +186,12 @@ export default function BiometricModal({
             offscreen.width = sampleW;
             offscreen.height = sampleH;
             const sCtx = offscreen.getContext('2d');
-            sCtx.drawImage(video, (width - sampleW) / 2, (height - sampleH) / 2, sampleW, sampleH, 0, 0, sampleW, sampleH);
+            // Sample the center 60% face region (includes eyes, brows, mouth edges) rather than a tiny 100px skin patch
+            const cropW = Math.max(sampleW, Math.floor(width * 0.6));
+            const cropH = Math.max(sampleH, Math.floor(height * 0.6));
+            const cropX = Math.max(0, Math.floor((width - cropW) / 2));
+            const cropY = Math.max(0, Math.floor((height - cropH) / 2));
+            sCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, sampleW, sampleH);
             const imgData = sCtx.getImageData(0, 0, sampleW, sampleH).data;
 
             // 1. Brightness check
@@ -196,20 +201,24 @@ export default function BiometricModal({
             }
             const avgLum = totalLum / (imgData.length / 4);
 
-            // 2. Blur / Sharpness check (Horizontal gradient variance)
+            // 2. Blur / Sharpness check (Horizontal + Vertical gradient variance)
             let gradSum = 0;
+            let samples = 0;
             for (let y = 1; y < sampleH - 1; y += 2) {
               for (let x = 1; x < sampleW - 1; x += 2) {
                 const idx = (y * sampleW + x) * 4;
+                const downIdx = ((y + 1) * sampleW + x) * 4;
                 const g1 = imgData[idx] * 0.3 + imgData[idx + 1] * 0.59 + imgData[idx + 2] * 0.11;
-                const g2 = imgData[idx + 4] * 0.3 + imgData[idx + 5] * 0.59 + imgData[idx + 6] * 0.11;
-                gradSum += Math.abs(g1 - g2);
+                const gRight = imgData[idx + 4] * 0.3 + imgData[idx + 5] * 0.59 + imgData[idx + 6] * 0.11;
+                const gDown = imgData[downIdx] * 0.3 + imgData[downIdx + 1] * 0.59 + imgData[downIdx + 2] * 0.11;
+                gradSum += (Math.abs(g1 - gRight) + Math.abs(g1 - gDown)) * 0.5;
+                samples++;
               }
             }
-            const sharpness = gradSum / ((sampleW / 2) * (sampleH / 2));
+            const sharpness = samples > 0 ? gradSum / samples : 0;
 
-            const isDark = avgLum < 22;
-            const isBlur = sharpness < 3.2;
+            const isDark = avgLum < 20;
+            const isBlur = sharpness < 1.5;
 
             setFrameQuality({
               isBlur,
