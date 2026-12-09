@@ -103,26 +103,49 @@ export default function AddMemberById() {
   const startCamera = async () => {
     try {
       setCameraError(false);
+      setPhotoSnapshot(null);
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } },
-          audio: false,
-        });
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } },
+            audio: false,
+          });
+        } catch (constraintErr) {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        }
         streamRef.current = stream;
         setCameraActive(true);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play();
+          videoRef.current.play().catch(() => {});
         }
       } else {
         setCameraError(true);
+        toast.error('Camera is not supported in this browser.');
       }
     } catch (err) {
       console.warn('Camera stream warning:', err.message);
       setCameraError(true);
       setCameraActive(false);
+      toast.error('Unable to access camera. Please allow camera permission.');
     }
   };
+
+  // Attach MediaStream to <video> after React mounts it when cameraActive becomes true
+  useEffect(() => {
+    if (cameraActive && !photoSnapshot && streamRef.current && videoRef.current) {
+      if (videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+      }
+      videoRef.current.play().catch((err) => {
+        console.warn('Video play warning:', err.message);
+      });
+    }
+  }, [cameraActive, photoSnapshot]);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -141,8 +164,12 @@ export default function AddMemberById() {
 
   const handleCapturePhoto = () => {
     if (!videoRef.current) return;
+    const video = videoRef.current;
+    if (video.readyState < 2 || video.videoWidth === 0) {
+      toast.warn('Camera is still warming up. Please wait a moment and try again.');
+      return;
+    }
     try {
-      const video = videoRef.current;
       const size = 360;
       const canvas = document.createElement('canvas');
       canvas.width = size;
@@ -668,12 +695,18 @@ export default function AddMemberById() {
                 </div>
               ) : (
                 <div className="p-4 text-center space-y-2">
-                  <div className="w-12 h-12 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+                  <div className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto ${
+                    cameraError ? 'bg-rose-500/10 text-rose-400' : 'bg-slate-800 text-slate-400'
+                  }`}>
                     <Camera size={22} />
                   </div>
-                  <p className="text-xs font-semibold text-slate-300">No Photo Captured Yet</p>
+                  <p className={`text-xs font-semibold ${cameraError ? 'text-rose-400' : 'text-slate-300'}`}>
+                    {cameraError ? 'Camera Access Restricted' : 'No Photo Captured Yet'}
+                  </p>
                   <p className="text-[10px] text-slate-500">
-                    Snap member face photo so the scanner verifies them at attendance terminals.
+                    {cameraError
+                      ? 'Please allow camera permission in your browser and retry.'
+                      : 'Snap member face photo so the scanner verifies them at attendance terminals.'}
                   </p>
                 </div>
               )}
